@@ -25,6 +25,7 @@ public class BankAccountService {
     private final BankAccountRepository bankAccountRepository;
     private final CustomerRepository customerRepository;
     private final BankCardRepository bankCardRepository;
+    private final CryptoService cryptoService;
 
     private static final SecureRandom SECURE_RANDOM = new SecureRandom();
     private static final int BANK_ACCOUNT_GENERATION_MAX_ATTEMPTS = 5;
@@ -51,10 +52,10 @@ public class BankAccountService {
                         bankAccount.getStatus(),
                         bankAccount.getBalance()),
                 new BankCardDto(
-                        bankCard.getCardNumber(),
+                        cryptoService.aesDecrypt(bankCard.getCardNumber()),
                         bankCard.getCardName(),
                         bankCard.getExpiryDate(),
-                        bankCard.getCvv(),
+                        cryptoService.aesDecrypt(bankCard.getCvv()),
                         bankCard.getStatus())
         );
     }
@@ -109,13 +110,17 @@ public class BankAccountService {
 
     private BankCard issueCardForCustomerAccount(BankAccount bankAccount, Customer customer) {
         for (int attempt = 1; attempt <= CARD_GENERATION_MAX_ATTEMPTS; attempt++) {
+            String bankCardNumber = generateBankCardNumber();
             BankCard card = BankCard.builder()
                     .bankAccount(bankAccount)
                     .cardHolder(customer)
                     .cardName(customer.getName())
-                    .cardNumber(generateBankCardNumber())
-                    .cvv(generateCvv())
-                    .expiryDate(LocalDate.now().plusYears(3))
+                    .cardNumber(cryptoService.aesEncrypt(bankCardNumber))
+                    .cardNumberHash(cryptoService.hmacHash(bankCardNumber))
+                    .lastFourDigits(bankCardNumber.substring(bankCardNumber.length()-4))
+                    .cvv(cryptoService.aesEncrypt(generateCvv()))
+                    .expiryDate(LocalDate.now().plusYears(3)
+                            .withDayOfMonth(LocalDate.now().plusYears(3).lengthOfMonth()))
                     .status(Status.INACTIVE)
                     .build();
 

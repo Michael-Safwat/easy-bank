@@ -15,8 +15,11 @@ public class BankCard {
     @Id
     @GeneratedValue(strategy = GenerationType.AUTO)
     private Long id;
-    @Column(unique = true, nullable = false)
+    @Column(nullable = false)
     private String cardNumber;
+    @Column(unique = true, nullable = false)
+    private String cardNumberHash;
+    private String lastFourDigits;
     private String cardName;
     private LocalDate expiryDate;
     private String cvv;
