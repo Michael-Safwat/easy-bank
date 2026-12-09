@@ -10,6 +10,7 @@ import com.mike.easy_bank.repository.BankAccountRepository;
 import com.mike.easy_bank.repository.BankCardRepository;
 import com.mike.easy_bank.repository.CustomerRepository;
 import lombok.RequiredArgsConstructor;
+import lombok.extern.slf4j.Slf4j;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.stereotype.Service;
 
@@ -19,6 +20,7 @@ import java.time.LocalDate;
 import java.util.ArrayList;
 import java.util.Optional;
 
+@Slf4j
 @Service
 @RequiredArgsConstructor
 public class BankAccountService {
@@ -61,6 +63,7 @@ public class BankAccountService {
     }
 
     private Customer fetchOrCreateCustomerProfile(String nid, String name) {
+        log.info("Creating customer profile or fetching existing one");
         Optional<Customer> customer = customerRepository.findByNid(nid);
 
         if (customer.isEmpty()) {
@@ -76,6 +79,7 @@ public class BankAccountService {
     }
 
     private BankAccount createBankAccountForCustomer(Customer customer, BigDecimal depositAmount) {
+        log.info("Creating customer bank account");
         for (int attempt = 1; attempt <= BANK_ACCOUNT_GENERATION_MAX_ATTEMPTS; attempt++) {
 
             if (depositAmount == null) {
@@ -109,6 +113,7 @@ public class BankAccountService {
     }
 
     private BankCard issueCardForCustomerAccount(BankAccount bankAccount, Customer customer) {
+        log.info("Issuing customer bank card");
         for (int attempt = 1; attempt <= CARD_GENERATION_MAX_ATTEMPTS; attempt++) {
             String bankCardNumber = generateBankCardNumber();
             BankCard card = BankCard.builder()
