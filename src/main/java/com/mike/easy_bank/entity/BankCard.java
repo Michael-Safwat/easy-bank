@@ -19,9 +19,11 @@ public class BankCard {
     private String cardNumber;
     @Column(unique = true, nullable = false)
     private String cardNumberHash;
+    @Column(nullable = false)
     private String lastFourDigits;
     private String cardName;
     private LocalDate expiryDate;
+    @Column(nullable = false)
     private String cvv;
     @Column(nullable = false)
     @Enumerated(EnumType.STRING)
