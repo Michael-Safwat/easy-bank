@@ -1,19 +1,23 @@
 package com.mike.easy_bank.entity;
 
 import jakarta.persistence.*;
-import lombok.Getter;
-import lombok.Setter;
+import lombok.*;
 
 import java.util.List;
 
 @Entity
 @Getter
 @Setter
+@Builder
+@NoArgsConstructor
+@AllArgsConstructor
 public class Customer {
     @Id
     @GeneratedValue(strategy = GenerationType.AUTO)
     private Long id;
     private String name;
+    @Column(unique = true, nullable = false)
+    private String nid;
 
     @OneToMany(cascade = CascadeType.ALL, mappedBy = "customer")
     private List<BankAccount> bankAccounts;
