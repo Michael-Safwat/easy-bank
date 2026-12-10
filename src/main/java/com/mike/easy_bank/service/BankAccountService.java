@@ -2,16 +2,13 @@ package com.mike.easy_bank.service;
 
 
 import com.mike.easy_bank.dto.*;
-import com.mike.easy_bank.entity.BankAccount;
-import com.mike.easy_bank.entity.BankCard;
-import com.mike.easy_bank.entity.Customer;
-import com.mike.easy_bank.entity.Status;
+import com.mike.easy_bank.entity.*;
 import com.mike.easy_bank.repository.BankAccountRepository;
 import com.mike.easy_bank.repository.BankCardRepository;
 import com.mike.easy_bank.repository.CustomerRepository;
+import jakarta.transaction.Transactional;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
-import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.stereotype.Service;
 
 import java.math.BigDecimal;
@@ -30,20 +27,18 @@ public class BankAccountService {
     private final CryptoService cryptoService;
 
     private static final SecureRandom SECURE_RANDOM = new SecureRandom();
-    private static final int BANK_ACCOUNT_GENERATION_MAX_ATTEMPTS = 5;
 
     private static final String CARD_BIN = "400000"; // 6-digit Visa test BIN
-    private static final int CARD_GENERATION_MAX_ATTEMPTS = 5;
 
 
+    @Transactional
     public AccountCreationResponse openAccount(AccountCreationRequest accountCreationRequest) {
 
         Customer customer = fetchOrCreateCustomerProfile(accountCreationRequest.getNid(), accountCreationRequest.getCustomerName());
         BankAccount bankAccount = createBankAccountForCustomer(customer, accountCreationRequest.getDepositAmount());
-        BankCard bankCard = issueCardForCustomerAccount(bankAccount, customer);
-
-        bankAccount.setBankCard(bankCard);
-        bankAccountRepository.save(bankAccount);
+        BankCardCreationData bankCardCreationData = issueCardForCustomerAccount(bankAccount, customer);
+        BankCard bankCard = bankCardCreationData.getBankCard();
+        linkBankCardToBankAccount(bankAccount, bankCard);
 
         return new AccountCreationResponse(
                 new CustomerSummaryDto(
@@ -54,10 +49,10 @@ public class BankAccountService {
                         bankAccount.getStatus(),
                         bankAccount.getBalance()),
                 new BankCardDto(
-                        cryptoService.aesDecrypt(bankCard.getCardNumber()),
+                        bankCardCreationData.getCardNumber(),
                         bankCard.getCardName(),
                         bankCard.getExpiryDate(),
-                        cryptoService.aesDecrypt(bankCard.getCvv()),
+                        bankCardCreationData.getCvv(),
                         bankCard.getStatus())
         );
     }
@@ -80,30 +75,19 @@ public class BankAccountService {
 
     private BankAccount createBankAccountForCustomer(Customer customer, BigDecimal depositAmount) {
         log.info("Creating customer bank account");
-        for (int attempt = 1; attempt <= BANK_ACCOUNT_GENERATION_MAX_ATTEMPTS; attempt++) {
 
-            if (depositAmount == null) {
-                depositAmount = BigDecimal.ZERO;
-            }
-
-            BankAccount bankAccount = BankAccount.builder()
-                    .accountNumber(generateBankAccountNumber())
-                    .status(Status.ACTIVE)
-                    .balance(depositAmount)
-                    .customer(customer)
-                    .build();
-
-            try {
-                return bankAccountRepository.saveAndFlush(bankAccount);
-            } catch (DataIntegrityViolationException e) {
-                // Duplicate accountNumber hit the DB UNIQUE constraint; loop continues to next attempt
-                if (attempt == BANK_ACCOUNT_GENERATION_MAX_ATTEMPTS) {
-                    throw new IllegalStateException(
-                            "Failed to generate a unique bank account number after " + BANK_ACCOUNT_GENERATION_MAX_ATTEMPTS + " attempts", e);
-                }
-            }
+        if (depositAmount == null) {
+            depositAmount = BigDecimal.ZERO;
         }
-        throw new IllegalStateException("Unexpected exit from account generation loop");
+
+        BankAccount bankAccount = BankAccount.builder()
+                .accountNumber(generateBankAccountNumber())
+                .status(Status.ACTIVE)
+                .balance(depositAmount)
+                .customer(customer)
+                .build();
+
+        return bankAccountRepository.save(bankAccount);
     }
 
     private String generateBankAccountNumber() {
@@ -112,34 +96,24 @@ public class BankAccountService {
         return nineDigitNumber + calculateLuhnCheckDigit(nineDigitNumber);
     }
 
-    private BankCard issueCardForCustomerAccount(BankAccount bankAccount, Customer customer) {
+    private BankCardCreationData issueCardForCustomerAccount(BankAccount bankAccount, Customer customer) {
         log.info("Issuing customer bank card");
-        for (int attempt = 1; attempt <= CARD_GENERATION_MAX_ATTEMPTS; attempt++) {
-            String bankCardNumber = generateBankCardNumber();
-            BankCard card = BankCard.builder()
-                    .bankAccount(bankAccount)
-                    .cardHolder(customer)
-                    .cardName(customer.getName())
-                    .cardNumber(cryptoService.aesEncrypt(bankCardNumber))
-                    .cardNumberHash(cryptoService.hmacHash(bankCardNumber))
-                    .lastFourDigits(bankCardNumber.substring(bankCardNumber.length()-4))
-                    .cvv(cryptoService.aesEncrypt(generateCvv()))
-                    .expiryDate(LocalDate.now().plusYears(3)
-                            .withDayOfMonth(LocalDate.now().plusYears(3).lengthOfMonth()))
-                    .status(Status.INACTIVE)
-                    .build();
 
-            try {
-                return bankCardRepository.saveAndFlush(card);
-            } catch (DataIntegrityViolationException e) {
-                if (attempt == CARD_GENERATION_MAX_ATTEMPTS) {
-                    throw new IllegalStateException(
-                            "Failed to generate a unique card number after "
-                                    + CARD_GENERATION_MAX_ATTEMPTS + " attempts", e);
-                }
-            }
-        }
-        throw new IllegalStateException("Unexpected exit from card generation loop");
+        String bankCardNumber = generateBankCardNumber();
+        String cvv = generateCvv();
+        BankCard card = BankCard.builder()
+                .bankAccount(bankAccount)
+                .cardHolder(customer)
+                .cardName(customer.getName())
+                .cardNumber(cryptoService.aesEncrypt(bankCardNumber))
+                .cardNumberHash(cryptoService.hmacHash(bankCardNumber))
+                .lastFourDigits(bankCardNumber.substring(bankCardNumber.length() - 4))
+                .cvv(cryptoService.aesEncrypt(cvv))
+                .expiryDate(LocalDate.now().plusYears(3).withDayOfMonth(LocalDate.now().plusYears(3).lengthOfMonth()))
+                .status(Status.INACTIVE)
+                .build();
+
+        return new BankCardCreationData(bankCardRepository.save(card), bankCardNumber, cvv);
     }
 
     private String generateBankCardNumber() {
@@ -154,6 +128,11 @@ public class BankAccountService {
 
     private String generateCvv() {
         return String.format("%03d", SECURE_RANDOM.nextInt(1000));
+    }
+
+    private void linkBankCardToBankAccount(BankAccount bankAccount, BankCard bankCard) {
+        bankAccount.setBankCard(bankCard);
+        bankAccountRepository.save(bankAccount);
     }
 
     private int calculateLuhnCheckDigit(String number) {
